@@ -359,9 +359,9 @@ export function installOracleChat(ctx, execute, lifetimeSignal, runCommand, opti
     // One request, one answer. No stream, no heartbeat, no socket kept open:
     // the chat's tools do not depend on a browser connection any more, so the
     // page only needs to learn which transcript to show.
-    const dispose = ctx.webServer.register({kind: 'exact', path: CHAT_ROUTE, async handler(req, res) {
-      const rejection = ctx.connection.requestRejection(req);
-      if (rejection !== undefined) return sendError(res, rejection, 'Oracle requires an authenticated Harness connection.');
+    const dispose = ctx.webServer.register({kind: 'exact', path: CHAT_ROUTE, auth: 'required', async handler(req, res, peer) {
+      if (!peer) return sendError(res, 401, 'Oracle requires an authenticated Harness connection.');
+      if (peer.principal.kind !== 'owner') return sendError(res, 403, 'Oracle requires the Harness owner.');
       if (req.headers['x-oracle-dsh'] !== '1') return sendError(res, 403, 'Open Oracle in Harness to connect.');
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'POST');

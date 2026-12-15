@@ -3,37 +3,49 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { setupOracle } from './index.js';
 
-function fixture(ssh, openBrowse) {
+function fixture(ssh = {}, openBrowse = () => ({})) {
   const disposers = [];
   let route;
   const setup = setupOracle({
     effect(fn) { disposers.push(fn()); },
     webServer: { register(entry) { route = entry; return () => {}; } },
-    connection: { requestRejection({headers}) { return headers.cookie === 'fixture' ? undefined : 401; } },
   }, ssh, openBrowse);
-  async function request({cookie = 'fixture', marker = '1', method = 'GET', url = '/_oracle-dsh/read?snapshot=bogus'} = {}) {
+  async function request({principal = 'owner', marker = '1', method = 'GET', url = '/_oracle-dsh/read?snapshot=bogus'} = {}) {
     const res = new EventEmitter();
-    let status, body;
-    res.setHeader = () => {};
+    let status, body, allow;
+    res.setHeader = (field, value) => { if (field === 'Allow') allow = value; };
     res.writeHead = (value) => { status = value; };
     res.end = (value) => { body = JSON.parse(value); };
-    await route.handler({method, url, headers: {cookie, 'x-oracle-dsh': marker}}, res);
-    return {status, body};
+    const peer = principal === null ? undefined : {principal: {kind: principal}};
+    await route.handler({method, url, headers: {'x-oracle-dsh': marker}}, res, peer);
+    return {status, body, ...(allow !== undefined && {allow})};
   }
-  return {request, ...setup, dispose() { disposers.reverse().forEach(fn => fn()); }};
+  return {route, request, ...setup, dispose() { disposers.reverse().forEach(fn => fn()); }};
 }
 
-test('requires DSH authentication before dispatch', async () => {
-  const f = fixture();
-  try { assert.equal((await f.request({cookie: '', url: '/_oracle-dsh/read?snapshot=overview'})).status, 401); }
-  finally { f.dispose(); }
+test('the read route requires WebServer admission and only serves the owner', async () => {
+  let calls = 0;
+  const f = fixture({async overview() { calls++; return {}; }});
+  const url = '/_oracle-dsh/read?snapshot=overview';
+  try {
+    assert.equal(f.route.kind, 'exact');
+    assert.equal(f.route.path, '/_oracle-dsh/read');
+    assert.equal(f.route.auth, 'required');
+    assert.equal((await f.request({principal: null, url})).status, 401);
+    assert.equal((await f.request({principal: 'guest', url})).status, 403);
+    assert.equal(calls, 0);
+    assert.equal((await f.request({url})).status, 200);
+    assert.equal(calls, 1);
+  } finally { f.dispose(); }
 });
 
 test('rejects foreign initiators and non-read requests before SSH', async () => {
   const f = fixture();
   try {
     assert.equal((await f.request({marker: '', url: '/_oracle-dsh/read?snapshot=overview'})).status, 403);
-    assert.equal((await f.request({method: 'POST', url: '/_oracle-dsh/read?snapshot=overview'})).status, 405);
+    const badMethod = await f.request({method: 'POST', url: '/_oracle-dsh/read?snapshot=overview'});
+    assert.equal(badMethod.status, 405);
+    assert.equal(badMethod.allow, 'GET');
     assert.deepEqual(await f.request(), {status: 400, body: {ok: false, error: 'Unknown Oracle operation.'}});
   } finally { f.dispose(); }
 });

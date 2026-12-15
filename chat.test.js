@@ -31,7 +31,6 @@ function fixture(runner, options = {}) {
     get(name) { return name === 'workspaceRegistry' ? fx.registry : undefined; },
     on(event, fn) { fx.listeners.set(event, fn); return () => fx.listeners.delete(event); },
     tools: {guard(fn) { fx.hostGuard = fn; return () => {}; }},
-    connection: {requestRejection: input => input.denied ? 401 : undefined},
     webServer: {register(entry) { fx.route = entry; return () => {}; }},
     agentPresets: {
       mount: async (_agentCtx, preset) => { assert.equal(preset, 'oracle-dsh'); },
@@ -80,20 +79,27 @@ function fixture(runner, options = {}) {
   return fx;
 }
 
-async function request(fx, input = req) {
+async function request(fx, input = req, principal = 'owner') {
   const response = new Response();
-  await fx.route.handler(input, response);
+  const peer = principal === null ? undefined : {principal: {kind: principal}};
+  await fx.route.handler(input, response, peer);
   return response;
 }
 
-test('Oracle session starts only on a bodyless authenticated POST', async () => {
+test('Oracle session starts only on a bodyless authenticated owner POST', async () => {
   const fx = fixture();
   try {
+    assert.equal(fx.route.kind, 'exact');
     assert.equal(fx.route.path, '/api/oracle-dsh/chat');
-    assert.equal((await request(fx, {...req, denied: true})).status, 401);
+    assert.equal(fx.route.auth, 'required');
+    assert.equal((await request(fx, req, null)).status, 401);
+    assert.equal((await request(fx, req, 'guest')).status, 403);
     assert.equal((await request(fx, {...req, headers: {}})).status, 403);
-    assert.equal((await request(fx, {...req, method: 'GET'})).status, 405);
+    const badMethod = await request(fx, {...req, method: 'GET'});
+    assert.equal(badMethod.status, 405);
+    assert.equal(badMethod.Allow, 'POST');
     assert.equal((await request(fx, {...req, headers: {...req.headers, 'content-length': '1'}})).status, 400);
+    assert.equal((await request(fx, {...req, headers: {...req.headers, 'transfer-encoding': 'chunked'}})).status, 400);
     assert.equal(fx.created, 0);
   } finally {
     await fx.dispose();

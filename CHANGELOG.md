@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.4
+
+- Restore dashboard, Files, and chat requests on DSH 0.3 by using the authenticated owner supplied by the HTTP carrier.
+
 ## 1.1.3
 
 - Supports DSH `^0.3.0-rc.2`; the native executor row now mounts `@deepseek-ai/dsh-tool-registry-native`, the renamed package.

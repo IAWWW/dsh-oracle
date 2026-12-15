@@ -3,6 +3,7 @@ import sshModule from './ssh.cjs';
 import { chatInject, installOracleChat } from './chat.js';
 
 export const name = 'oracle-dsh';
+// Connection supplies WebServer's source and credential checks.
 export const inject = ['connection', 'webServer', ...chatInject];
 
 const endpoint = '/_oracle-dsh/read';
@@ -48,9 +49,9 @@ export function setupOracle(ctx, ssh = sshModule.createOracleSsh(), openBrowse =
   };
 
   ctx.effect(() => {
-    const dispose = ctx.webServer.register({kind: 'exact', path: endpoint, async handler(req, res) {
-      const rejection = ctx.connection.requestRejection(req);
-      if (rejection !== undefined) return send(res, rejection, {ok: false, error: 'Oracle requires an authenticated Harness connection.'});
+    const dispose = ctx.webServer.register({kind: 'exact', path: endpoint, auth: 'required', async handler(req, res, peer) {
+      if (!peer) return send(res, 401, {ok: false, error: 'Oracle requires an authenticated Harness connection.'});
+      if (peer.principal.kind !== 'owner') return send(res, 403, {ok: false, error: 'Oracle requires the Harness owner.'});
       if (req.headers['x-oracle-dsh'] !== '1') return send(res, 403, {ok: false, error: 'Open Oracle in Harness to connect.'});
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET');
