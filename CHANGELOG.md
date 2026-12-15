@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.3
+
+- Supports DSH `^0.3.0-rc.2`; the native executor row now mounts `@deepseek-ai/dsh-tool-registry-native`, the renamed package.
+
 ## 1.1.2
 
 - Nothing is printed while a folder appends its remaining pages; the list filling in is the progress. An empty folder still says **Loading…** once.
